@@ -1,0 +1,34 @@
+[project]
+name = "akshay-kosh"
+version = "0.1.0"
+description = "Local-first personal knowledge compiler: cloud LLM compiles documents into a validated markdown wiki, local LLM answers from it."
+requires-python = ">=3.12"
+dependencies = [
+    "anthropic>=0.89.0",
+    "bleach>=6.2.0",
+    "fastapi>=0.135.3",
+    "google-genai>=2.0.1",
+    "httpx>=0.28.1",
+    "markdown>=3.10.2",
+    "openai>=2.30.0",
+    "pydantic>=2.12.5",
+    "pydantic-settings>=2.13.1",
+    "python-dotenv>=1.2.2",
+    "python-frontmatter>=1.1.0",
+    "python-multipart>=0.0.22",
+    "pyyaml>=6.0.3",
+    "rich>=14.3.3",
+    "uvicorn>=0.43.0",
+    "watchfiles>=1.0.0",
+]
+
+[dependency-groups]
+dev = ["pytest>=9.0.2"]
+
+[tool.ruff]
+# ... other settings
+
+[tool.ruff.format]
+preview = true
+# This enables formatting for Markdown files, 
+# as well as experimental Python formatting features.

@@ -1,0 +1,53 @@
+services:
+  ollama:
+    image: ollama/ollama
+    restart: unless-stopped
+    ports:
+      - "11434:11434"
+    volumes:
+      - ollama_data:/root/.ollama
+    # On macOS the Linux VM that runs containers cannot access the Apple GPU.
+    # Ollama in Docker on a Mac is CPU-only and slow. For Mac, prefer running
+    # Ollama or llama-server natively and set LOCAL_LLM_API + LOCAL_LLM_BASE_URL
+    # in your .env to point the API service at the host.
+    #
+    # On Linux with an NVIDIA GPU, uncomment the deploy block AND install
+    # nvidia-container-toolkit on the host.
+    # deploy:
+    #   resources:
+    #     reservations:
+    #       devices:
+    #         - driver: nvidia
+    #           count: 1
+    #           capabilities: [gpu]
+
+  api:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - ./raw:/app/raw
+      - ./wiki:/app/wiki
+      - ./SCHEMA.md:/app/SCHEMA.md
+      # examples/ is read-only so `make demo` inside the container has source files.
+      - ./examples:/app/examples:ro
+    env_file: .env
+    depends_on:
+      - ollama
+    # These env vars override anything in .env so the API talks to the bundled
+    # Ollama service by default. Override only if you wire in llama-server etc.
+    environment:
+      - LOCAL_LLM_API=ollama
+      - LOCAL_LLM_BASE_URL=http://ollama:11434
+
+  web:
+    build: ./web
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:3000:80"
+    depends_on:
+      - api
+
+volumes:
+  ollama_data:

@@ -1,0 +1,21 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html {
+    @apply antialiased;
+  }
+  body {
+    @apply font-sans text-stone-900 bg-paper dark:bg-paper-dark dark:text-stone-100;
+    background-image:
+      radial-gradient(circle at 20% 0%, rgba(166, 111, 33, 0.08), transparent 28rem),
+      radial-gradient(circle at 85% 12%, rgba(56, 79, 143, 0.06), transparent 24rem);
+  }
+
+  .dark body {
+    background-image:
+      radial-gradient(circle at 18% 0%, rgba(166, 111, 33, 0.10), transparent 26rem),
+      radial-gradient(circle at 88% 8%, rgba(122, 78, 134, 0.08), transparent 22rem);
+  }
+}

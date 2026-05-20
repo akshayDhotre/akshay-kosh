@@ -1,0 +1,388 @@
+# Akshay Kosh Test Specification
+# ================================
+# Declarative input/output test cases. Any implementation must pass these.
+# Use this with your agent: "Read tests.yaml and generate pytest tests that
+# verify all these behaviors."
+#
+# Inspired by dbreunig/whenwords — specs and tests over code.
+
+# -------------------------------------------------------------------
+# UTILS: Pydantic models, file I/O, validation
+# -------------------------------------------------------------------
+utils:
+  frontmatter_validation:
+    - name: "Valid frontmatter parses successfully"
+      input:
+        markdown: |
+          ---
+          title: "Test Page"
+          type: concept
+          tags: [ml, transformers]
+          sources: []
+          related: ["[[other-page]]"]
+          confidence: high
+          created: "2026-04-05"
+          updated: "2026-04-05"
+          summary: "A test page"
+          ---
+          # Test content
+      expect:
+        valid: true
+        title: "Test Page"
+        type: "concept"
+        tags_count: 2
+
+    - name: "Missing title fails validation"
+      input:
+        markdown: |
+          ---
+          type: concept
+          tags: []
+          ---
+          Content
+      expect:
+        valid: false
+        error_contains: "title"
+
+    - name: "Invalid type fails validation"
+      input:
+        markdown: |
+          ---
+          title: "Test"
+          type: "blogpost"
+          ---
+          Content
+      expect:
+        valid: false
+        error_contains: "type"
+
+    - name: "Invalid confidence value fails"
+      input:
+        markdown: |
+          ---
+          title: "Test"
+          type: concept
+          confidence: "very high"
+          ---
+          Content
+      expect:
+        valid: false
+        error_contains: "confidence"
+
+  atomic_write:
+    - name: "File is written completely or not at all"
+      input:
+        filepath: "/tmp/test-atomic.md"
+        content: "# Hello World\n\nThis is content."
+      expect:
+        file_exists: true
+        content_matches: true
+        no_tmp_files_left: true
+
+    - name: "Failed write leaves no corrupted file"
+      input:
+        filepath: "/tmp/test-atomic-fail.md"
+        simulate_crash: true
+      expect:
+        original_unchanged: true
+
+  file_hash:
+    - name: "Same content produces same hash"
+      input:
+        content_a: "Hello world"
+        content_b: "Hello world"
+      expect:
+        hashes_equal: true
+
+    - name: "Different content produces different hash"
+      input:
+        content_a: "Hello world"
+        content_b: "Hello World"
+      expect:
+        hashes_equal: false
+
+    - name: "Hash is 8 hex characters"
+      input:
+        content: "Any content"
+      expect:
+        hash_length: 8
+        hash_is_hex: true
+
+  wikilink_extraction:
+    - name: "Extracts simple wikilinks"
+      input:
+        text: "See [[transformers]] and [[attention-mechanism]] for details."
+      expect:
+        links: ["transformers", "attention-mechanism"]
+
+    - name: "No false positives on non-wikilinks"
+      input:
+        text: "Use array[index] and dict[key] normally."
+      expect:
+        links: []
+
+    - name: "Handles wikilinks in frontmatter"
+      input:
+        text: 'related: ["[[page-one]]", "[[page-two]]"]'
+      expect:
+        links: ["page-one", "page-two"]
+
+# -------------------------------------------------------------------
+# INDEX: parsing and management
+# -------------------------------------------------------------------
+index:
+  parse:
+    - name: "Parses all sections correctly"
+      input:
+        index_content: |
+          # Kosh Index
+
+          ## Concepts
+          - [[transformers]] — Neural network architecture
+          - [[rag]] — Retrieval augmented generation
+
+          ## Entities
+          - [[chromadb]] — Open-source vector database
+
+          ## Comparisons
+
+          ## QA
+          - [[transformers-qa]] — 5 questions covered
+
+          ## Answers
+      expect:
+        concepts_count: 2
+        entities_count: 1
+        comparisons_count: 0
+        qa_count: 1
+        answers_count: 0
+
+    - name: "Empty index parses without error"
+      input:
+        index_content: |
+          # Kosh Index
+          ## Concepts
+          ## Entities
+      expect:
+        total_entries: 0
+
+  add_entry:
+    - name: "New entry added to correct section"
+      input:
+        new_entry:
+          name: "rag"
+          summary: "Retrieval augmented generation"
+          page_type: "concept"
+      expect:
+        entry_present: true
+        correct_section: "concepts"
+
+    - name: "Duplicate entry is skipped"
+      input:
+        existing: ["transformers"]
+        new_entry:
+          name: "transformers"
+          summary: "Updated summary"
+          page_type: "concept"
+      expect:
+        count_unchanged: true
+
+# -------------------------------------------------------------------
+# WIKI VALIDATION: deterministic checks
+# -------------------------------------------------------------------
+validation:
+  wikilinks:
+    - name: "Valid cross-references pass"
+      input:
+        pages:
+          "concepts/rag.md": "Uses [[transformers]] for encoding."
+          "concepts/transformers.md": "Core architecture for [[rag]]."
+      expect:
+        broken_links: 0
+
+    - name: "Broken wikilink detected"
+      input:
+        pages:
+          "concepts/rag.md": "Uses [[transformers]] and [[ghost-page]]."
+          "concepts/transformers.md": "Some content."
+      expect:
+        broken_links: 1
+
+  index_sync:
+    - name: "Page on disk but not in index flagged"
+      input:
+        on_disk: ["transformers", "rag", "chromadb"]
+        in_index: ["transformers", "rag"]
+      expect:
+        orphan_pages: ["chromadb"]
+
+    - name: "Index entry without file flagged"
+      input:
+        on_disk: ["transformers"]
+        in_index: ["transformers", "deleted-page"]
+      expect:
+        missing_files: ["deleted-page"]
+
+  staleness:
+    - name: "Stale page detected"
+      input:
+        page_updated: "2026-01-01"
+        changelog_latest: "2026-04-01"
+      expect:
+        flagged_stale: true
+
+    - name: "Current page not flagged"
+      input:
+        page_updated: "2026-04-05"
+        changelog_latest: "2026-04-05"
+      expect:
+        flagged_stale: false
+
+# -------------------------------------------------------------------
+# COMPILER: ingest
+# -------------------------------------------------------------------
+compiler:
+  ingest:
+    - name: "Raw file produces wiki pages"
+      input:
+        raw_file: "examples/raw/transformer-attention-explained.md"
+        wiki_state: "empty"
+      expect:
+        pages_created_min: 1
+        index_updated: true
+        log_appended: true
+        all_frontmatter_valid: true
+
+    - name: "Duplicate file skipped by hash"
+      input:
+        raw_file: "examples/raw/transformer-attention-explained.md"
+        already_ingested: true
+      expect:
+        pages_created: 0
+        skip_reason: "already_ingested"
+
+    - name: "Existing pages updated when relevant"
+      input:
+        raw_file: "examples/raw/rag-vs-finetuning-tradeoffs.md"
+        existing_pages: ["concepts/transformers"]
+      expect:
+        pages_updated_min: 1
+
+    - name: "QA pairs generated on ingest"
+      input:
+        raw_file: "examples/raw/prompt-engineering-techniques.md"
+      expect:
+        qa_pages_created_min: 1
+
+  compile:
+    - name: "Only unprocessed files compiled"
+      input:
+        raw_files: 3
+        already_ingested: 1
+      expect:
+        files_processed: 2
+        files_skipped: 1
+
+  lint:
+    - name: "Deterministic checks run before LLM checks"
+      expect:
+        deterministic_first: true
+
+    - name: "Clean wiki passes lint"
+      input:
+        wiki: "examples/wiki"
+      expect:
+        issues: 0
+
+# -------------------------------------------------------------------
+# AGENT: local querying
+# -------------------------------------------------------------------
+agent:
+  query:
+    - name: "Returns answer with source attribution"
+      input:
+        question: "What is self-attention?"
+        wiki_has: "concepts/transformers"
+      expect:
+        answer_not_empty: true
+        sources_min: 1
+
+    - name: "Save flag creates answer page"
+      input:
+        question: "Compare RAG and fine-tuning"
+        save: true
+      expect:
+        page_created_in: "wiki/answers/"
+        index_updated: true
+        log_appended: true
+        frontmatter_valid: true
+
+    - name: "Agent loop respects max iterations"
+      input:
+        max_iterations: 5
+      expect:
+        iterations_lte: 5
+
+    - name: "Empty wiki returns graceful response"
+      input:
+        question: "Anything"
+        wiki_state: "empty"
+      expect:
+        no_crash: true
+        indicates_empty: true
+
+# -------------------------------------------------------------------
+# SERVER: API endpoints
+# -------------------------------------------------------------------
+server:
+  - name: "POST /api/chat returns structured response"
+    input: { method: POST, path: "/api/chat", body: { question: "What is RAG?" } }
+    expect: { status: 200, has_fields: ["answer", "sources"] }
+
+  - name: "GET /api/wiki/pages returns all sections"
+    input: { method: GET, path: "/api/wiki/pages" }
+    expect: { status: 200, has_fields: ["sections"] }
+
+  - name: "GET existing page returns content"
+    input: { method: GET, path: "/api/wiki/pages/concepts/transformers" }
+    expect: { status: 200, has_fields: ["frontmatter", "body"] }
+
+  - name: "GET missing page returns 404"
+    input: { method: GET, path: "/api/wiki/pages/concepts/nonexistent" }
+    expect: { status: 404 }
+
+  - name: "GET /api/wiki/graph returns nodes and edges"
+    input: { method: GET, path: "/api/wiki/graph" }
+    expect: { status: 200, has_fields: ["nodes", "edges"] }
+
+  - name: "GET /api/wiki/stats returns health pulse"
+    input: { method: GET, path: "/api/wiki/stats" }
+    expect:
+      status: 200
+      has_fields: ["total_pages", "by_type", "total_words",
+                   "total_wikilinks", "orphan_pages", "stale_pages"]
+
+# -------------------------------------------------------------------
+# ROUND-TRIP INTEGRITY
+# -------------------------------------------------------------------
+integrity:
+  - name: "WikiPage survives markdown roundtrip"
+    input:
+      title: "Test Page"
+      type: "concept"
+      tags: ["ml"]
+      body: "# Test\n\nContent with [[wikilinks]]."
+    operations: [to_markdown, from_markdown]
+    expect:
+      title_preserved: true
+      type_preserved: true
+      tags_preserved: true
+      body_preserved: true
+
+  - name: "Index survives parse-rebuild cycle"
+    input:
+      entries: 10
+    operations: [parse_index, rebuild_index]
+    expect:
+      count_preserved: true
+      no_data_loss: true
